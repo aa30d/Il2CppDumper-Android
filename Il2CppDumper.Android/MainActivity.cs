@@ -1,10 +1,13 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
+using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using Android.App;
 using Android.Content;
+using Android.Content.PM;
 using Android.OS;
 using Android.Views;
 using Android.Widget;
@@ -19,11 +22,14 @@ namespace Il2CppDumper.Droid
         private const int RequestPickBinary = 1;
         private const int RequestPickMetadata = 2;
         private const int RequestExportZip = 3;
+        private const int RequestPickApk = 4;
 
         private string binaryPath;
         private string metadataPath;
         private string outputDir;
 
+        private Button apkButton;
+        private Button installedButton;
         private Button pickBinaryButton;
         private Button pickMetadataButton;
         private Button dumpButton;
@@ -41,7 +47,7 @@ namespace Il2CppDumper.Droid
             BuildUi();
             Console.SetOut(new UiLogWriter(this));
             AppendLog("Il2CppDumper for Android\n");
-            AppendLog("Select the il2cpp binary (e.g. libil2cpp.so) and global-metadata.dat, then press Dump.\n\n");
+            AppendLog("Pick an APK / installed app (required files are extracted automatically), or select libil2cpp.so and global-metadata.dat manually, then press Dump.\n\n");
         }
 
         private void BuildUi()
@@ -49,11 +55,20 @@ namespace Il2CppDumper.Droid
             var root = new LinearLayout(this) { Orientation = Orientation.Vertical };
             root.SetPadding(Dp(12), Dp(12), Dp(12), Dp(12));
 
-            pickBinaryButton = new Button(this) { Text = "1. Select il2cpp binary" };
+            var sourceRow = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+            apkButton = new Button(this) { Text = "APK / XAPK file" };
+            apkButton.Click += (s, e) => PickFile(RequestPickApk);
+            installedButton = new Button(this) { Text = "Installed app" };
+            installedButton.Click += (s, e) => ShowInstalledApps();
+            sourceRow.AddView(apkButton, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
+            sourceRow.AddView(installedButton, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
+            root.AddView(sourceRow, MatchWrap());
+
+            pickBinaryButton = new Button(this) { Text = "il2cpp binary (manual)" };
             pickBinaryButton.Click += (s, e) => PickFile(RequestPickBinary);
             root.AddView(pickBinaryButton, MatchWrap());
 
-            pickMetadataButton = new Button(this) { Text = "2. Select global-metadata.dat" };
+            pickMetadataButton = new Button(this) { Text = "global-metadata.dat (manual)" };
             pickMetadataButton.Click += (s, e) => PickFile(RequestPickMetadata);
             root.AddView(pickMetadataButton, MatchWrap());
 
@@ -73,11 +88,11 @@ namespace Il2CppDumper.Droid
             options.AddView(structCheck, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
             root.AddView(options, MatchWrap());
 
-            dumpButton = new Button(this) { Text = "3. Dump", Enabled = false };
+            dumpButton = new Button(this) { Text = "Dump", Enabled = false };
             dumpButton.Click += async (s, e) => await RunDumpAsync();
             root.AddView(dumpButton, MatchWrap());
 
-            exportButton = new Button(this) { Text = "4. Export output (.zip)", Enabled = false };
+            exportButton = new Button(this) { Text = "Export output (.zip)", Enabled = false };
             exportButton.Click += (s, e) => ExportZip();
             root.AddView(exportButton, MatchWrap());
 
@@ -133,6 +148,11 @@ namespace Il2CppDumper.Droid
                     case RequestExportZip:
                         WriteZip(data.Data);
                         break;
+                    case RequestPickApk:
+                        AppendLog("Copying " + DisplayName(data.Data) + "...\n");
+                        var apkPath = CopyToCache(data.Data, "selected.apk");
+                        _ = ImportFromApksAsync(new List<string> { apkPath }, DisplayName(data.Data));
+                        break;
                 }
             }
             catch (Exception ex)
@@ -158,6 +178,94 @@ namespace Il2CppDumper.Droid
                 input.CopyTo(output);
             }
             return dest;
+        }
+
+        private async Task ImportFromApksAsync(List<string> apkPaths, string label)
+        {
+            apkButton.Enabled = false;
+            installedButton.Enabled = false;
+            dumpButton.Enabled = false;
+            try
+            {
+                var cacheDir = CacheDir.AbsolutePath;
+                var result = await Task.Run(() => ApkImporter.Extract(apkPaths, cacheDir, AppendLog));
+                if (result != null)
+                {
+                    binaryPath = result.SoPath;
+                    metadataPath = result.MetadataPath;
+                    pickBinaryButton.Text = $"il2cpp binary: libil2cpp.so ({result.SoAbi})";
+                    pickMetadataButton.Text = "metadata: global-metadata.dat";
+                    AppendLog($"Files extracted from {label}. Ready to dump.\n\n");
+                }
+                else
+                {
+                    AppendLog($"Could not auto-extract the required files from {label}.\n\n");
+                }
+            }
+            catch (Exception ex)
+            {
+                AppendLog("ERROR: " + ex + "\n");
+            }
+            finally
+            {
+                apkButton.Enabled = true;
+                installedButton.Enabled = true;
+                dumpButton.Enabled = binaryPath != null && metadataPath != null;
+            }
+        }
+
+        private async void ShowInstalledApps()
+        {
+            installedButton.Enabled = false;
+            AppendLog("Loading installed apps...\n");
+            try
+            {
+                var pm = PackageManager;
+                var entries = await Task.Run(() =>
+                    pm.GetInstalledApplications(PackageInfoFlags.MetaData)
+                        .Where(a => (a.Flags & ApplicationInfoFlags.System) == 0 && a.SourceDir != null)
+                        .Select(a => new AppEntry
+                        {
+                            Info = a,
+                            Label = a.LoadLabel(pm) ?? a.PackageName
+                        })
+                        .OrderBy(x => x.Label, StringComparer.OrdinalIgnoreCase)
+                        .ToList());
+                if (entries.Count == 0)
+                {
+                    AppendLog("No user apps found (package visibility may be restricted).\n");
+                    return;
+                }
+                var labels = entries.Select(x => $"{x.Label}\n{x.Info.PackageName}").ToArray();
+                var builder = new AlertDialog.Builder(this);
+                builder.SetTitle("Select installed app");
+                builder.SetItems(labels, (s, e) =>
+                {
+                    var app = entries[e.Which].Info;
+                    var paths = new List<string> { app.SourceDir };
+                    if (app.SplitSourceDirs != null)
+                    {
+                        paths.AddRange(app.SplitSourceDirs);
+                    }
+                    AppendLog($"Selected {entries[e.Which].Label} ({app.PackageName}), {paths.Count} apk file(s).\n");
+                    _ = ImportFromApksAsync(paths, entries[e.Which].Label);
+                });
+                builder.Show();
+            }
+            catch (Exception ex)
+            {
+                AppendLog("ERROR: " + ex + "\n");
+            }
+            finally
+            {
+                installedButton.Enabled = true;
+            }
+        }
+
+        private class AppEntry
+        {
+            public ApplicationInfo Info;
+            public string Label;
         }
 
         private static ulong ParseHex(string text)
