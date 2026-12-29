@@ -5,11 +5,11 @@ using System.Text;
 using System.Threading.Tasks;
 using Android.App;
 using Android.Content;
-using Android.Graphics;
 using Android.OS;
 using Android.Views;
 using Android.Widget;
 using AndroidUri = Android.Net.Uri;
+using Typeface = Android.Graphics.Typeface;
 
 namespace Il2CppDumper.Droid
 {
