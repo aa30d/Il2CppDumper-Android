@@ -1,0 +1,54 @@
+name: Android CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Build Android APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: microsoft
+          java-version: 17
+
+      - name: Install Android workload
+        run: dotnet workload install android
+
+      - name: Install Android SDK dependencies
+        run: >
+          dotnet build Il2CppDumper.Android/Il2CppDumper.Android.csproj
+          -t:InstallAndroidDependencies
+          -f net8.0-android
+          -p:AndroidSdkDirectory=$ANDROID_HOME
+          -p:AcceptAndroidSDKLicenses=True
+
+      - name: Publish APK
+        run: >
+          dotnet publish Il2CppDumper.Android/Il2CppDumper.Android.csproj
+          -c Release
+          -f net8.0-android
+          -p:AndroidSdkDirectory=$ANDROID_HOME
+          -o artifacts
+
+      - name: List artifacts
+        run: ls -la artifacts
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Il2CppDumper-Android-APK
+          path: artifacts/*-Signed.apk
+          if-no-files-found: error

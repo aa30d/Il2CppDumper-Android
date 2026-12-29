@@ -1,0 +1,42 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0-android</TargetFramework>
+    <SupportedOSPlatformVersion>24.0</SupportedOSPlatformVersion>
+    <OutputType>Exe</OutputType>
+    <ApplicationId>com.perfare.il2cppdumper</ApplicationId>
+    <ApplicationVersion>1</ApplicationVersion>
+    <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
+    <RootNamespace>Il2CppDumper.Droid</RootNamespace>
+    <AssemblyName>Il2CppDumper.Android</AssemblyName>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <Version>1.0.0.0</Version>
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+    <FileVersion>1.0.0.0</FileVersion>
+    <Copyright>Copyright © Perfare 2016-2024</Copyright>
+    <!-- Produce an .apk (not .aab) so it can be installed directly. -->
+    <AndroidPackageFormats>apk</AndroidPackageFormats>
+    <RunAOTCompilation>false</RunAOTCompilation>
+    <!-- Keep the reflection-based System.Text.Json serializer (used by StructGenerator). -->
+    <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
+    <!-- Core sources target desktop too; silence platform-compat noise for shared code. -->
+    <NoWarn>$(NoWarn);CA1416;CS0618;CS0672</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Mono.Cecil" Version="0.11.4" />
+  </ItemGroup>
+
+  <!-- Share the Il2CppDumper core sources. Program.cs (console entry point) and the
+       Resource1 designer (WinForms-style resx) are replaced by Android equivalents. -->
+  <ItemGroup>
+    <Compile Include="..\Il2CppDumper\**\*.cs"
+             Exclude="..\Il2CppDumper\Program.cs;..\Il2CppDumper\Resource1.Designer.cs;..\Il2CppDumper\bin\**;..\Il2CppDumper\obj\**"
+             Link="Core\%(RecursiveDir)%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\Il2CppDumper\Libraries\Il2CppDummyDll.dll"
+                      LogicalName="Il2CppDummyDll.dll"
+                      Link="Core\Libraries\Il2CppDummyDll.dll" />
+  </ItemGroup>
+
+</Project>
