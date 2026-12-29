@@ -27,21 +27,20 @@ jobs:
       - name: Install Android workload
         run: dotnet workload install android
 
-      - name: Install Android SDK dependencies
-        run: >
-          dotnet build Il2CppDumper.Android/Il2CppDumper.Android.csproj
-          -t:InstallAndroidDependencies
-          -f net8.0-android
-          -p:AndroidSdkDirectory=$ANDROID_HOME
-          -p:AcceptAndroidSDKLicenses=True
+      - name: Install Android SDK components
+        run: |
+          set -o pipefail
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;34.0.0" 2>&1 | tee sdk.log
 
       - name: Publish APK
-        run: >
-          dotnet publish Il2CppDumper.Android/Il2CppDumper.Android.csproj
-          -c Release
-          -f net8.0-android
-          -p:AndroidSdkDirectory=$ANDROID_HOME
-          -o artifacts
+        run: |
+          set -o pipefail
+          dotnet publish Il2CppDumper.Android/Il2CppDumper.Android.csproj \
+            -c Release \
+            -f net8.0-android \
+            -p:AndroidSdkDirectory=$ANDROID_HOME \
+            -o artifacts 2>&1 | tee publish.log
 
       - name: List artifacts
         run: ls -la artifacts
@@ -52,3 +51,15 @@ jobs:
           name: Il2CppDumper-Android-APK
           path: artifacts/*-Signed.apk
           if-no-files-found: error
+
+      - name: Report failure details as annotations
+        if: failure()
+        run: |
+          for f in sdk.log publish.log; do
+            if [ -f "$f" ]; then
+              grep -E "error |error:|error [A-Z]+[0-9]+|MSBUILD : |Exception" "$f" | head -10 | while IFS= read -r line; do
+                echo "::error::${f}: ${line}"
+              done
+            fi
+          done
+          exit 0
